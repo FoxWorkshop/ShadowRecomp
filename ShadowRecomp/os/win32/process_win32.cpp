@@ -66,11 +66,21 @@ void os::process::ShowConsole()
 {
     if (GetConsoleWindow() == nullptr)
     {
+        HANDLE hStdOut = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (hStdOut != nullptr && hStdOut != INVALID_HANDLE_VALUE)
+        {
+            DWORD fileType = GetFileType(hStdOut);
+            if (fileType == FILE_TYPE_PIPE || fileType == FILE_TYPE_DISK)
+            {
+                g_consoleVisible = true;
+                return;
+            }
+        }
+
         AllocConsole();
         freopen("CONIN$", "r", stdin);
         freopen("CONOUT$", "w", stderr);
         freopen("CONOUT$", "w", stdout);
-
         g_consoleVisible = true;
     }
 }
