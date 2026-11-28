@@ -218,6 +218,14 @@ int main(int argc, char* argv[])
 #endif
 
     os::process::CheckConsole();
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--console") == 0)
+        {
+            os::process::ShowConsole();
+            break;
+        }
+    }
 
     if (!os::registry::Init())
         LOGN_WARNING("OS does not support registry");

@@ -8,7 +8,7 @@ void os::logger::Init()
 
 void os::logger::Log(const std::string_view str, ELogType type, const char* func)
 {
-    if (!os::process::g_consoleVisible)
+    if (!ShouldLog())
         return;
 
     if (func)
@@ -19,11 +19,14 @@ void os::logger::Log(const std::string_view str, ELogType type, const char* func
     {
         fmt::println("{}", str);
     }
+    fflush(stdout);
 }
 
-void os::logger::LogFile(const std::string_view str, std::filesystem::path fileName)
+void os::logger::LogFile(const std::string_view str, const std::filesystem::path& fileName)
 {
-#ifdef _DEBUG
+    if (!ShouldLog())
+        return;
+
     fmt::println("{} '{}'...", str, fileName.string());
-#endif
+    fflush(stdout);
 }

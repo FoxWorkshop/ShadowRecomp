@@ -216,7 +216,7 @@ FileHandle* XCreateFile_r(const char* SourceString, ULONG CreateDisposition, ULO
 
 	if (CreateDisposition_ == FILE_OPEN || CreateDisposition_ == FILE_OPEN_IF)
 	{
-		os::logger::LogFile("Loading", filePath.c_str());
+		os::logger::LogFile("Loading", filePath);
 		fileOpenMode |= std::ios::in;
 	}
 	else
@@ -237,7 +237,7 @@ FileHandle* XCreateFile_r(const char* SourceString, ULONG CreateDisposition, ULO
 
 	if (fileOpenMode & std::ios::out)
 	{
-		os::logger::LogFile("Write", filePath.c_str());
+		os::logger::LogFile("Write", filePath);
 	}
 
 	std::error_code ec;
