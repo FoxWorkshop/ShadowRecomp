@@ -6,6 +6,22 @@ on:
         required: true
       ASSET_REPO_TOKEN:
         required: true
+  workflow_dispatch:
+    inputs:
+      march:
+        description: "Target -march level"
+        type: choice
+        default: sandybridge
+        options:
+          - sandybridge # AVX (2011)
+          - x86-64-v2   # SSE4.2 (Nehalem, 2009)
+          - x86-64-v3   # AVX/AVX2 (Haswell, 2013)
+          - nehalem
+          - native
+
+env:
+  SHADOW_RECOMP_MARCH: ${{ inputs.march || 'sandybridge' }}
+  MARCH_SUFFIX: ${{ inputs.march && inputs.march != 'sandybridge' && format('-{0}', inputs.march) || '' }}
 
 jobs:
   build-windows:
@@ -90,7 +106,7 @@ jobs:
         run: copy .\private\* .\ShadowRecompLib\private
 
       - name: Configure Project
-        run: cmake . --preset ${{ env.CMAKE_PRESET }} -DSHADOW_RECOMP_XBOXRECOMP2=binary
+        run: cmake . --preset ${{ env.CMAKE_PRESET }} -DSHADOW_RECOMP_XBOXRECOMP2=binary -DSHADOW_RECOMP_MARCH=${{ env.SHADOW_RECOMP_MARCH }}
         # -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
 
       - name: Build Project
@@ -108,13 +124,13 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}
+          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}
           path: .\release
           retention-days: 3
 
       - name: Upload PDB
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}-PDB
+          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}-PDB
           path: .\out\build\${{ env.CMAKE_PRESET }}\ShadowRecomp\ShadowRecomp.pdb
           retention-days: 3

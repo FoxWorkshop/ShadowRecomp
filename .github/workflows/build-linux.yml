@@ -6,6 +6,22 @@ on:
         required: true
       ASSET_REPO_TOKEN:
         required: true
+  workflow_dispatch:
+    inputs:
+      march:
+        description: "Target -march level"
+        type: choice
+        default: sandybridge
+        options:
+          - sandybridge # AVX (2011)
+          - x86-64-v2   # SSE4.2 (Nehalem, 2009)
+          - x86-64-v3   # AVX/AVX2 (Haswell, 2013)
+          - nehalem
+          - native
+
+env:
+  SHADOW_RECOMP_MARCH: ${{ inputs.march || 'sandybridge' }}
+  MARCH_SUFFIX: ${{ inputs.march && inputs.march != 'sandybridge' && format('-{0}', inputs.march) || '' }}
 
 jobs:
   build-linux:
@@ -67,7 +83,7 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: ${{ runner.os }}-${{ matrix.arch.name }}-${{ matrix.preset }}
+          key: ${{ runner.os }}-${{ matrix.arch.name }}-${{ matrix.preset }}-${{ env.SHADOW_RECOMP_MARCH }}
 
       - name: Cache vcpkg
         uses: actions/cache@v6
@@ -83,17 +99,17 @@ jobs:
         run: cp ./private/* ./ShadowRecompLib/private
 
       - name: Configure Project
-        run: cmake . --preset ${{ env.CMAKE_PRESET }} -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache -DSHADOW_RECOMP_XBOXRECOMP2=binary
+        run: cmake . --preset ${{ env.CMAKE_PRESET }} -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache -DSHADOW_RECOMP_XBOXRECOMP2=binary -DSHADOW_RECOMP_MARCH=${{ env.SHADOW_RECOMP_MARCH }}
 
       - name: Build Project
         run: cmake --build ./out/build/${{ env.CMAKE_PRESET }} --target ShadowRecomp
 
       - name: Pack Release
-        run: tar -czf ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}.tar.gz -C ./out/build/${{ env.CMAKE_PRESET }}/ShadowRecomp ShadowRecomp libdxcompiler.so
+        run: tar -czf ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}.tar.gz -C ./out/build/${{ env.CMAKE_PRESET }}/ShadowRecomp ShadowRecomp libdxcompiler.so
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}
-          path: ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}.tar.gz
+          name: ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}
+          path: ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}.tar.gz
           retention-days: 3
