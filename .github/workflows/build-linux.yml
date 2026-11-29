@@ -21,6 +21,7 @@ on:
 
 env:
   SHADOW_RECOMP_MARCH: ${{ inputs.march || 'sandybridge' }}
+  MARCH_SUFFIX: ${{ inputs.march && inputs.march != 'sandybridge' && format('-{0}', inputs.march) || '' }}
 
 jobs:
   build-linux:
@@ -104,11 +105,11 @@ jobs:
         run: cmake --build ./out/build/${{ env.CMAKE_PRESET }} --target ShadowRecomp
 
       - name: Pack Release
-        run: tar -czf ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}.tar.gz -C ./out/build/${{ env.CMAKE_PRESET }}/ShadowRecomp ShadowRecomp libdxcompiler.so
+        run: tar -czf ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}.tar.gz -C ./out/build/${{ env.CMAKE_PRESET }}/ShadowRecomp ShadowRecomp libdxcompiler.so
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}
-          path: ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}.tar.gz
+          name: ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}
+          path: ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}.tar.gz
           retention-days: 3

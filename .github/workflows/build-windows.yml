@@ -21,6 +21,7 @@ on:
 
 env:
   SHADOW_RECOMP_MARCH: ${{ inputs.march || 'sandybridge' }}
+  MARCH_SUFFIX: ${{ inputs.march && inputs.march != 'sandybridge' && format('-{0}', inputs.march) || '' }}
 
 jobs:
   build-windows:
@@ -123,13 +124,13 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}
+          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}
           path: .\release
           retention-days: 3
 
       - name: Upload PDB
         uses: actions/upload-artifact@v7
         with:
-          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}-PDB
+          name: ShadowRecomp-Windows-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}-PDB
           path: .\out\build\${{ env.CMAKE_PRESET }}\ShadowRecomp\ShadowRecomp.pdb
           retention-days: 3
