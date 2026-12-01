@@ -18,6 +18,14 @@ on:
           - x86-64-v3   # AVX/AVX2 (Haswell, 2013)
           - nehalem
           - native
+      preset:
+        description: "CMake preset"
+        type: choice
+        default: linux-release
+        options:
+          - linux-release
+          - linux-relwithdebinfo
+          - linux-debug
 
 env:
   SHADOW_RECOMP_MARCH: ${{ inputs.march || 'sandybridge' }}
@@ -34,8 +42,7 @@ jobs:
           {"name": "arm64", "runner": "ubuntu-26.04-arm"},
         ]
         preset: [
-          "linux-release",
-          #"linux-relwithdebinfo"
+          "${{ inputs.preset || 'linux-release' }}",
         ]
     env:
       LLVM_VERSION: 22
