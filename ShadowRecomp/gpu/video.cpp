@@ -3858,12 +3858,13 @@ static void ProcEndFrame(const RenderCommand& cmd)
 	g_quadIndexData.reset();
 
 	g_presentWaitProfiler.Begin();
-
+#ifndef __APPLE__
 	// wait on fifo only
 	if (g_vulkan && g_swapChainValid && g_capabilities.presentWait && Config::VSync && GetVulkanSwapChain()->createdPresentMode == VK_PRESENT_MODE_FIFO_KHR)
 	{
 		g_swapChain->wait();
 	}
+#endif
 	g_presentWaitProfiler.End();
 
 	CheckSwapChain(cmd.endFrame.gameThreadWaits);
