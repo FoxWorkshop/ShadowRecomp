@@ -54,17 +54,9 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || '' }}
           allow-unsafe-pr-checkout: true
-          token: ${{ secrets.ASSET_REPO_TOKEN }}
 
-      # HACK: Fine-grained token can't access cross-org repos.
-      # REMOVE when XboxRecomp2 & assets repo go public.
       - name: Checkout Submodules
-        env:
-          TOKEN: ${{ secrets.ASSET_REPO_TOKEN }}
-        run: >-
-          git -c "url.https://x-access-token:${TOKEN}@github.com/.insteadOf=https://github.com/"
-          -c submodule.tools/XboxRecomp2.update=none
-          submodule update --init --recursive
+        run: git -c submodule.fetchJobs=0 submodule update --init --recursive --depth 1
 
       - name: Fetch vcpkg baseline
         run: git -C thirdparty/vcpkg fetch --depth=1 origin $(jq -r '."builtin-baseline"' vcpkg.json)
@@ -119,4 +111,3 @@ jobs:
         with:
           name: ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}
           path: ./ShadowRecomp-Linux-${{ matrix.arch.name }}-${{ env.CMAKE_PRESET }}${{ env.MARCH_SUFFIX }}.tar.gz
-          retention-days: 3
