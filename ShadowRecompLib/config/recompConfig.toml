@@ -3232,3 +3232,9 @@ jump_address_on_false = 0x77A46
 [[midasm_hook]]
 name = "LightDashStuckThresholdMidAsmHook"
 address = 0x77F6F
+
+# Xbox exclusive bug ElecPanel throws bad_weak_ptr for AirCutter and HealCanonLv2 shots
+[[midasm_hook]]
+name = "ElecPanelBadPtrFixMidAsmHook"
+address = 0x1FEBAF
+jump_address_on_true = 0x1FED7A

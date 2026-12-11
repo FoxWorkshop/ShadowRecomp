@@ -655,3 +655,19 @@ X86_OVERRIDE_FUNC(sub_2CFF30)
 	ctx.eax.u32 = type;
 	ctx.esp.u32 += 4;
 }
+
+// ElecPanel
+// contact callback @ 0x1FEA10
+// Xbox exclusive crash for Heal Cannon Lv2 hitting ElecPanel
+// Black Wings projectiles can crash the game too if their Air Cutter hits them (even on GC)
+bool ElecPanelBadPtrFixMidAsmHook(X86Context& __restrict ctx, uint8_t* base)
+{
+	// esi = shared_ptr for the collision obj
+	// It's null for things that arne't CharaColliBaseCharInfo (Heal Cannon Lv2 or AirCutter)
+	if (ctx.esi.u32 != 0)
+	{
+		return false;
+	}
+	X86_STORE_U8(ctx.esp.u32 + 0x64, 0); // regular exit
+	return true;
+}
