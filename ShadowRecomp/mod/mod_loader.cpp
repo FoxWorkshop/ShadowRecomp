@@ -335,7 +335,7 @@ static bool FindTxdInCSD(std::span<uint8_t> data, size_t &txdPos, uint32_t &txdS
 	size_t sizePos = 8 + (size_t)(readCSDData(4));
 
 	// give up in case of potential overflow
-	if (sizePos + 4 > data.size())
+	if (sizePos + 4 > data.size() || sizePos + 4 + readCSDData(sizePos) > data.size())
 	{
 		return false;
 	}
