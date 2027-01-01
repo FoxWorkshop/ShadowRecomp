@@ -32,6 +32,7 @@ struct ModArchiveWorker
 	bool isWildcard; // used for massive assets replacement in different archives at once, ex: "event/*"
 	bool fromIncludeDir; // for codeless config folders, they get priority over the mod root data
 	bool isAppend = false; // "TEXTURE.TXD+=" merge textures into the og txd instead of replacing it
+	bool isLooseTXD = false; 
 	std::vector<TxdTexture> textures; // textures to merge, read once at boot
 };
 
@@ -411,6 +412,7 @@ static std::vector<uint8_t> MergeTextures(std::span<uint8_t> data, bool isCSD, c
 
 	if (isCSD && !FindTxdInCSD(data, txdPos, txdSize))
 	{
+		LOGF_IMPL(Error, "Mod Loader", "[{}] {}: no texture were found inside this csd.", archive, baseName);
 		return out;
 	}
 
@@ -605,6 +607,13 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 
 	for (auto& [group, values] : ini)
 	{
+		bool isKeyFolder = false;
+		fs::path p(group);
+		if (p.has_filename() && p.has_extension() == false)
+		{
+			isKeyFolder = true;
+		}
+
 		std::string archive = group;
 		Trim(archive);
 		archive = NormalizeArchiveName(archive);
@@ -627,6 +636,8 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 
 			bool isWildcard = archive.find_first_of("*?") != std::string::npos;
 
+
+			// append TXD system
 			// the ini parser keeps the '+' of "+=" in the key
 			if (asset.ends_with('+'))
 			{
@@ -639,7 +650,7 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 					continue;
 				}
 
-				ModArchiveWorker rule = { archive, ToLower(asset), {}, isWildcard, fromIncludeDir, true };
+				ModArchiveWorker rule = { archive, ToLower(asset), {}, isWildcard, fromIncludeDir, true, isKeyFolder };
 
 				for (auto& txdPath : GetAppendTXDFiles(modDir, iniDir, value, modinf->Name))
 				{
@@ -950,7 +961,7 @@ static void LogIndividualFilesReplacement()
 
 			const char* op = modwk.isAppend ? "+=" : "";
 
-			if (matchesCount == 0)
+			if (matchesCount == 0 && !modwk.isLooseTXD)
 				LOGF_IMPL(Error, "Mod Loader", "{}: [{}] {}{} matched no archive, check the names", mod.Name, modwk.archive, modwk.asset, op);
 		}
 	}
