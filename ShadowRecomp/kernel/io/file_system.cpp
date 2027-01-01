@@ -12,8 +12,9 @@
 
 struct FileHandle : KernelObject
 {
-	std::fstream stream;
+	std::unique_ptr<std::iostream> stream;
 	std::filesystem::path path;
+	uint32_t size = 0; // will be used to ensure accurate size if a mod expand an existing txd
 };
 
 struct FindHandle : KernelObject
@@ -253,7 +254,25 @@ FileHandle* XCreateFile_r(const char* SourceString, ULONG CreateDisposition, ULO
 	}
 
 	FileHandle* fileHandle = CreateKernelObject<FileHandle>();
-	fileHandle->stream = std::move(fileStream);
+
+	// Special case for merged archive (txd) for Mods
+	std::vector<uint8_t> merged;
+	if (CreateDisposition_ == FILE_OPEN && !(CreateDisposition & 0x40000000))
+	{
+		merged = ModLoader::GetMergedFile(SourceString, filePath);
+	}
+
+	if (merged.empty() == false)
+	{
+		fileHandle->size = (uint32_t)merged.size();
+		fileHandle->stream = std::make_unique<std::stringstream>(std::string(merged.begin(), merged.end()),
+			std::ios::in | std::ios::out | std::ios::binary);
+	}
+	else
+	{
+		fileHandle->stream = std::make_unique<std::fstream>(std::move(fileStream));
+	}
+	
 	fileHandle->path = std::move(filePath);
 	return fileHandle;
 }
@@ -289,19 +308,19 @@ uint32_t XReadFile_r(FileHandle* Handle, void* buffer, int length, uint32_t* byt
 	if (overLapped != nullptr)
 	{
 		std::streamoff streamOffset = overLapped->Offset + (std::streamoff(overLapped->OffsetHigh) << 32U);
-		Handle->stream.clear();
-		Handle->stream.seekg(streamOffset, std::ios::beg);
-		if (Handle->stream.bad())
+		Handle->stream->clear();
+		Handle->stream->seekg(streamOffset, std::ios::beg);
+		if (Handle->stream->bad())
 		{
 			return FALSE;
 		}
 	}
 
 	uint32_t numberOfBytesRead;
-	Handle->stream.read((char*)(buffer), length);
-	if (!Handle->stream.bad())
+	Handle->stream->read((char*)(buffer), length);
+	if (!Handle->stream->bad())
 	{
-		numberOfBytesRead = uint32_t(Handle->stream.gcount());
+		numberOfBytesRead = uint32_t(Handle->stream->gcount());
 		result = TRUE;
 	}
 
@@ -331,6 +350,15 @@ static uint32_t XGetFileSize_r(FileHandle* hFile, uint32_t* lpFileSizeHigh)
 			*lpFileSizeHigh = uint32_t(fileSize >> 32U);
 		}
 
+		if (hFile->size != 0)
+		{
+			if (lpFileSizeHigh != nullptr)
+				*lpFileSizeHigh = 0;
+			
+			return hFile->size;
+		}
+
+
 		return (uint32_t)(fileSize);
 	}
 	return INVALID_FILE_SIZE;
@@ -345,6 +373,12 @@ uint32_t XGetFileSizeEx_r(FileHandle* hFile, LARGE_INTEGER* lpFileSize)
 		if (lpFileSize != nullptr)
 		{
 			lpFileSize->QuadPart = fileSize;
+		}
+
+		if (hFile->size != 0)
+		{
+			if (lpFileSize != nullptr)
+				lpFileSize->QuadPart = hFile->size;
 		}
 
 		return TRUE;
@@ -373,14 +407,14 @@ uint32_t XSetFilePointer_r(FileHandle* hFile, int32_t lDistanceToMove, int32_t* 
 		break;
 	}
 
-	hFile->stream.clear();
-	hFile->stream.seekg(streamOffset, streamSeekDir);
-	if (hFile->stream.bad())
+	hFile->stream->clear();
+	hFile->stream->seekg(streamOffset, streamSeekDir);
+	if (hFile->stream->bad())
 	{
 		return INVALID_SET_FILE_POINTER;
 	}
 
-	std::streampos streamPos = hFile->stream.tellg();
+	std::streampos streamPos = hFile->stream->tellg();
 	if (lpDistanceToMoveHigh != nullptr)
 		*lpDistanceToMoveHigh = int32_t(streamPos >> 32U);
 
@@ -406,16 +440,16 @@ uint32_t XSetFilePointerEx_r(FileHandle* hFile, int32_t lDistanceToMove, LARGE_I
 		break;
 	}
 
-	hFile->stream.clear();
-	hFile->stream.seekg(lDistanceToMove, streamSeekDir);
-	if (hFile->stream.bad())
+	hFile->stream->clear();
+	hFile->stream->seekg(lDistanceToMove, streamSeekDir);
+	if (hFile->stream->bad())
 	{
 		return FALSE;
 	}
 
 	if (lpNewFilePointer != nullptr)
 	{
-		lpNewFilePointer->QuadPart = hFile->stream.tellg();
+		lpNewFilePointer->QuadPart = hFile->stream->tellg();
 	}
 	return TRUE;
 }
@@ -423,8 +457,8 @@ uint32_t XSetFilePointerEx_r(FileHandle* hFile, int32_t lDistanceToMove, LARGE_I
 uint32_t XWriteFile_r(FileHandle* hFile, const void* lpBuffer, uint32_t nNumberOfBytesToWrite, uint32_t* lpNumberOfBytesWritten, void* lpOverlapped)
 {
 	assert(lpOverlapped == nullptr && "Overlapped not implemented.");
-	hFile->stream.write((const char*)(lpBuffer), nNumberOfBytesToWrite);
-	if (hFile->stream.fail())
+	hFile->stream->write((const char*)(lpBuffer), nNumberOfBytesToWrite);
+	if (hFile->stream->fail())
 	{
 		if (lpNumberOfBytesWritten != nullptr)
 			*lpNumberOfBytesWritten = 0;

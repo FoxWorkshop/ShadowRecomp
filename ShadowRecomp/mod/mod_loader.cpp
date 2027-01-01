@@ -32,6 +32,7 @@ struct ModArchiveWorker
 	bool isWildcard; // used for massive assets replacement in different archives at once, ex: "event/*"
 	bool fromIncludeDir; // for codeless config folders, they get priority over the mod root data
 	bool isAppend = false; // "TEXTURE.TXD+=" merge textures into the og txd instead of replacing it
+	bool isLooseTXD = false; 
 	std::vector<TxdTexture> textures; // textures to merge, read once at boot
 };
 
@@ -69,7 +70,7 @@ static std::vector<Mod> g_mods;
 static std::mutex g_afsMutex; // I'm paranoid
 static std::unordered_map<std::string, std::filesystem::path> g_afsReplacedFiles; // used on startup to check which files are replaced by mods
 static std::unordered_map<std::string, std::vector<std::string>> g_afsEntryNames; 
-
+static bool flagIndividualFileReplace = false;
 
 std::filesystem::path ModLoader::ResolvePath(std::string_view path)
 {
@@ -322,8 +323,38 @@ static void WriteChunkHeader(std::vector<uint8_t>& out, uint32_t type, uint32_t 
 	out.insert(out.end(), reinterpret_cast<uint8_t*>(header), reinterpret_cast<uint8_t*>(header) + sizeof(header));
 }
 
+static bool FindTxdInCSD(std::span<uint8_t> data, size_t &txdPos, uint32_t &txdSize)
+{
+	// Helper function to read data in a specific emplacement in a CSD file
+	auto readCSDData = [&](size_t posIndex) { uint32_t out; memcpy(&out, data.data() + posIndex, 4); return out; };
+
+	if (data.size() < 12 || readCSDData(0) != 0x43504146) // "FAPC" 
+	{
+		return false;
+	}
+
+	size_t sizePos = 8 + (size_t)(readCSDData(4));
+
+	// give up in case of potential overflow
+	if (sizePos + 4 > data.size() || sizePos + 4 + readCSDData(sizePos) > data.size())
+	{
+		return false;
+	}
+
+	txdSize = readCSDData(sizePos);
+	txdPos = sizePos + 4;
+
+	if (txdSize == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
 // Same name replaces the og texture 
-// a new name however is added at the end of the txd.
+// a new name however is added at the beginning of the txd (used to be at the end, but because of how TXD in CSD file work it has to be there)
 static std::vector<uint8_t> MergeTxd(ParsedTxdData &base, const std::vector<const ModArchiveWorker*>& appends, const std::string& archive)
 {
 	for (auto modWK : appends)
@@ -339,7 +370,7 @@ static std::vector<uint8_t> MergeTxd(ParsedTxdData &base, const std::vector<cons
 			}
 			else
 			{
-				base.textures.push_back(texture);
+				base.textures.insert(base.textures.begin(), texture); 
 			}
 		}
 	}
@@ -368,6 +399,46 @@ static std::vector<uint8_t> MergeTxd(ParsedTxdData &base, const std::vector<cons
 		WriteChunkHeader(out, RW_EXTENSION_TYPE, 0, base.version);
 	else
 		out.insert(out.end(), base.extension.begin(), base.extension.end());
+
+	return out;
+}
+
+
+static std::vector<uint8_t> MergeTextures(std::span<uint8_t> data, bool isCSD, const std::vector<const ModArchiveWorker*>& modArchiveWK, const std::string& archive, const std::string& baseName)
+{
+	std::vector<uint8_t> out;
+	size_t txdPos = 0;
+	uint32_t txdSize = (uint32_t)(data.size());
+
+	if (isCSD && !FindTxdInCSD(data, txdPos, txdSize))
+	{
+		LOGF_IMPL(Error, "Mod Loader", "[{}] {}: no texture were found inside this csd.", archive, baseName);
+		return out;
+	}
+
+	ParsedTxdData txd;
+	std::string error;
+	if (!ParseTxd(data.subspan(txdPos, txdSize), txd, error))
+	{
+		LOGF_IMPL(Error, "Mod Loader", "[{}] {}: can't add textures, {}", archive, baseName, error);
+		return out;
+	}
+
+	uint32_t ogCount = txd.textures.size();
+	std::vector<uint8_t> mergedTex = MergeTxd(txd, modArchiveWK, archive);
+
+	if (!isCSD)
+	{
+		LOGF_IMPL(Utility, "Mod Loader", "[{}] {}: {} textures, {} added by mods", archive, baseName, txd.textures.size(), txd.textures.size() - ogCount);
+		return mergedTex;
+	}
+
+	uint32_t mergedTexSize = (uint32_t)mergedTex.size();
+
+	out.assign(data.begin(), data.begin() + txdPos);
+	memcpy(out.data() + txdPos - 4, &mergedTexSize, 4);
+	out.insert(out.end(), mergedTex.begin(), mergedTex.end());
+	LOGF_IMPL(Utility, "Mod Loader", "[{}] {}: {} textures, {} added by mods", archive, baseName, txd.textures.size(), txd.textures.size() - ogCount);
 
 	return out;
 }
@@ -536,6 +607,13 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 
 	for (auto& [group, values] : ini)
 	{
+		bool isKeyFolder = false;
+		fs::path p(group);
+		if (p.has_filename() && p.has_extension() == false)
+		{
+			isKeyFolder = true;
+		}
+
 		std::string archive = group;
 		Trim(archive);
 		archive = NormalizeArchiveName(archive);
@@ -558,19 +636,21 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 
 			bool isWildcard = archive.find_first_of("*?") != std::string::npos;
 
+
+			// append TXD system
 			// the ini parser keeps the '+' of "+=" in the key
 			if (asset.ends_with('+'))
 			{
 				asset.pop_back();
 				Trim(asset);
 
-				if (!ToLower(asset).ends_with(".txd"))
+				if (!ToLower(asset).ends_with(".txd") && !ToLower(asset).ends_with(".xncp"))
 				{
-					LOGF_ERROR("{}: [{}] {}+= only works on .txd files", modinf->Name, group, asset);
+					LOGF_ERROR("{}: [{}] {}+= only works on .txd and .xncp files", modinf->Name, group, asset);
 					continue;
 				}
 
-				ModArchiveWorker rule = { archive, ToLower(asset), {}, isWildcard, fromIncludeDir, true };
+				ModArchiveWorker rule = { archive, ToLower(asset), {}, isWildcard, fromIncludeDir, true, isKeyFolder };
 
 				for (auto& txdPath : GetAppendTXDFiles(modDir, iniDir, value, modinf->Name))
 				{
@@ -630,6 +710,7 @@ static void LoadReplaceIni(const fs::path& modDir, const fs::path& iniPath, Mod*
 		}
 	}
 }
+
 
 // --- Aura Color Helper for Mods START ---
 //
@@ -880,7 +961,7 @@ static void LogIndividualFilesReplacement()
 
 			const char* op = modwk.isAppend ? "+=" : "";
 
-			if (matchesCount == 0)
+			if (matchesCount == 0 && !modwk.isLooseTXD)
 				LOGF_IMPL(Error, "Mod Loader", "{}: [{}] {}{} matched no archive, check the names", mod.Name, modwk.archive, modwk.asset, op);
 		}
 	}
@@ -899,7 +980,6 @@ struct OneFileReplacement
 	std::shared_ptr<const std::vector<uint8_t>> data; // merged txd, served from memory instead of filePath
 };
 static ankerl::unordered_dense::map<uint32_t, xxHashMap<OneFileReplacement>> g_oneFileReplacements;
-static bool flagIndividualFileReplace = false;
 
 static std::string GetOneFileName(uint32_t oneFileAddr, TOneFile* oneFile)
 {
@@ -971,6 +1051,37 @@ static std::vector<const ModArchiveWorker*> FindAppendedFiles(const std::string&
 	return resultWK;
 }
 
+// Used to get txd data that got merged by mods (including the ones in csd files)
+std::vector<uint8_t> ModLoader::GetMergedFile(std::string_view guestPath, const fs::path& hostPath)
+{
+	std::vector<uint8_t> out;
+
+	if (!flagIndividualFileReplace)
+		return out;
+
+	std::string archive = NormalizeArchiveName(guestPath.data());
+	const bool isCSD = archive.ends_with(".xncp");
+
+	if (!isCSD && !archive.ends_with(".txd"))
+		return out;
+
+	size_t slash = archive.rfind('/');
+	std::string folder = slash == std::string::npos ? "." : archive.substr(0, slash);
+	std::string asset = slash == std::string::npos ? archive : archive.substr(slash + 1);
+
+	XXH64_hash_t assetHash = HashLowerName(asset);
+
+	auto appends = FindAppendedFiles(folder, assetHash);
+
+	if (appends.empty() || !ReadTXDFile(hostPath, out))
+	{
+		return out;
+	}
+
+	auto merged = MergeTextures(out, isCSD, appends, folder, asset);
+	return merged;
+}
+
 // TOneFile::LoadOneFileAsync
 X86_FUNC_IMPL(__imp__sub_1F7F0);
 X86_OVERRIDE_FUNC(sub_1F7F0)
@@ -1019,18 +1130,10 @@ static std::shared_ptr<const std::vector<uint8_t>> MergeAppendedTxd(const std::s
 		}
 	}
 
-	ParsedTxdData txd;
-	std::string error;
-
-	if (!ParseTxd(data, txd, error))
-	{
-		LOGF_IMPL(Error, "Mod Loader", "[{}] {}: can't add textures, {}", archive, baseName, error);
+	const bool isCSD = appends.back()->asset.ends_with(".xncp");
+	auto merged = std::make_shared<const std::vector<uint8_t>>(MergeTextures(data, isCSD, appends, archive, baseName));
+	if (!merged.get() || merged.get()->empty())
 		return nullptr;
-	}
-
-	size_t ogCount = txd.textures.size();
-	auto merged = std::make_shared<const std::vector<uint8_t>>(MergeTxd(txd, appends, archive));
-	LOGF_IMPL(Utility, "Mod Loader", "[{}] {}: {} textures, {} added by mods", archive, baseName, txd.textures.size(), txd.textures.size() - ogCount);
 
 	return merged;
 }
